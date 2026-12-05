@@ -1142,6 +1142,7 @@ export interface StructuredMemoryMergeSuggestion {
 }
 export interface MemorySchemaStatus {
   factsEnabled?: boolean
+  factRetrievalEnabled?: boolean
   enabled?: boolean
   status: 'missing' | 'pending' | 'building' | 'ready' | 'failed'
   version: number
