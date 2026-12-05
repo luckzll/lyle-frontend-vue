@@ -12,6 +12,7 @@ describe('memory confirmation and recall explanation', () => {
     expect(memorySchemaLabel({ ...schema, status: 'ready', version: 1, slotCount: 3 })).toContain('3 个槽位')
     expect(memorySchemaLabel({ ...schema, enabled: false })).toContain('兼容记忆模式')
     expect(memorySchemaLabel({ ...schema, factsEnabled: true })).toContain('核心画像仍按当前确认事实提供')
+    expect(memorySchemaLabel({ ...schema, factRetrievalEnabled: true })).toContain('聊天仍可查找已确认事实')
     expect(memoryReasonLabel('CORE_PROFILE')).toBe('本轮使用的精简核心画像')
   })
   it('submits the edited canonical category instead of silently reverting it', () => {
@@ -39,7 +40,13 @@ describe('memory confirmation and recall explanation', () => {
     expect(memoryCategoryLabel({ targetKey: 'career' })).toBe('职业')
     expect(memoryCategoryLabel({ schemaPath: 'preferences.visual.dislikes' })).toBe('视觉负向偏好')
     expect(canonical).toEqual({ key: 'pending:one:preference', targetKey: 'preference', schemaPath: 'preferences.general.likes' })
-    expect(new Set(MEMORY_CATEGORY_OPTIONS.map(item => item.value)).size).toBe(35)
+    const paths = new Set(MEMORY_CATEGORY_OPTIONS.map(item => item.value))
+    expect(paths.size).toBe(44)
+    expect([...paths]).toEqual(expect.arrayContaining([
+      'preferences.food.restrictions', 'preferences.sport.likes', 'schedule.timezone',
+      'schedule.availability', 'schedule.quiet_hours', 'learning.level', 'learning.goals',
+      'learning.practice_style'
+    ]))
     expect(MEMORY_CATEGORY_OPTIONS.every(item => /\p{Script=Han}/u.test(item.label))).toBe(true)
   })
 

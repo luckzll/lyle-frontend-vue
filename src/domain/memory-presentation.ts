@@ -13,6 +13,9 @@ export const MEMORY_CATEGORY_OPTIONS = [
   { value: 'work.working_style', label: '工作方式' },
   { value: 'preferences.food.likes', label: '喜欢的食物' },
   { value: 'preferences.food.dislikes', label: '不喜欢的食物' },
+  { value: 'preferences.food.restrictions', label: '饮食禁忌' },
+  { value: 'preferences.sport.likes', label: '运动偏好' },
+  { value: 'preferences.sport.dislikes', label: '不喜欢的运动' },
   { value: 'preferences.visual.likes', label: '视觉偏好' },
   { value: 'preferences.visual.dislikes', label: '视觉负向偏好' },
   { value: 'preferences.communication_style', label: '沟通风格' },
@@ -35,6 +38,12 @@ export const MEMORY_CATEGORY_OPTIONS = [
   { value: 'projects.open_questions', label: '开放问题' },
   { value: 'habits.routine', label: '日常习惯' },
   { value: 'habits.reminders', label: '提醒偏好' },
+  { value: 'schedule.timezone', label: '常用时区' },
+  { value: 'schedule.availability', label: '可约时段' },
+  { value: 'schedule.quiet_hours', label: '免打扰时段' },
+  { value: 'learning.level', label: '学习水平' },
+  { value: 'learning.goals', label: '学习目标' },
+  { value: 'learning.practice_style', label: '练习偏好' },
   { value: 'relationships.people', label: '重要关系' },
   { value: 'memory_control.forget_requests', label: '遗忘请求' },
   { value: 'memory_control.sensitive_info', label: '敏感信息' }
@@ -82,7 +91,10 @@ export function memoryCandidateSourceText(item: MemoryItem): string {
 
 export function memorySchemaLabel(schema: MemorySchemaStatus): string {
   if (schema.enabled === false) return '当前使用兼容记忆模式'
-  const previous = schema.factsEnabled ? '；核心画像仍按当前确认事实提供，详细记忆等待整理' : schema.version > 0 ? `；沿用第 ${schema.version} 版中仍有效的字段` : '；完成后才会用于长期记忆召回'
+  let previous = '，完成后才会用于长期记忆召回'
+  if (schema.factRetrievalEnabled) previous = '，聊天仍可查找已确认事实'
+  else if (schema.factsEnabled) previous = '，核心画像仍按当前确认事实提供，详细记忆等待整理'
+  else if (schema.version > 0) previous = `，沿用第 ${schema.version} 版中仍有效的字段`
   if (schema.status === 'ready') return `记忆已整理 · 第 ${schema.version} 版 · ${schema.slotCount} 个槽位`
   if (schema.status === 'failed') return `记忆整理失败${previous}`
   if (schema.status === 'missing') return '尚未整理记忆，首次召回时会自动开始'
