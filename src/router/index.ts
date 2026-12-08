@@ -498,6 +498,19 @@ const router = createRouter({
       }
     },
     {
+      path: '/settings/feedback',
+      name: 'settings-feedback',
+      component: () => import('@/views/SettingsFeedbackView.vue'),
+      meta: {
+        title: '帮助与反馈',
+        navGroup: 'system',
+        icon: 'message-circle-more',
+        requiresAuth: true,
+        requiresAdmin: false,
+        layout: 'default'
+      }
+    },
+    {
       path: '/admin',
       name: 'admin',
       component: () => import('@/views/AdminView.vue'),
