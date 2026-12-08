@@ -18,6 +18,11 @@ describe('chat model selection', () => {
     expect(resolveChatModelId(null)).toBe(DEFAULT_CHAT_MODEL_ID)
   })
 
+  it.each(['gpt-5.5', 'claude-opus-4.6', 'gemini-3.5-flash', 'deepseek-v4-flash'])(
+    'falls back to the default for the retired model %s',
+    (modelId) => expect(resolveChatModelId(modelId)).toBe(DEFAULT_CHAT_MODEL_ID)
+  )
+
   it('recognizes model connection failures that should offer a Qwen recovery', () => {
     expect(isChatModelConnectionError('当前模型暂时无法连接，请切换到 Qwen 模型。')).toBe(true)
     expect(isChatModelConnectionError('Connection error.')).toBe(true)
