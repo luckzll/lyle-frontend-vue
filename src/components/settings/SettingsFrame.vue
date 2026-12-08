@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, BarChart3, ShieldCheck, UserRound, WalletCards } from '@lucide/vue'
+import { ArrowLeft, BarChart3, MessageCircleMore, ShieldCheck, UserRound, WalletCards } from '@lucide/vue'
 import { authState } from '@/auth'
 import { getSettingsReturnPath } from '@/app/settings-navigation'
 
@@ -10,11 +10,16 @@ const router = useRouter()
 const sections = [
   { to: '/settings', label: '账号与安全', icon: ShieldCheck },
   { to: '/settings/usage', label: 'AI 用量', icon: BarChart3 },
-  { to: '/settings/billing', label: '套餐与账单', icon: WalletCards }
+  { to: '/settings/billing', label: '套餐与账单', icon: WalletCards },
+  { to: '/settings/feedback', label: '帮助与反馈', icon: MessageCircleMore }
 ]
-const activeSection = computed(() => route.name === 'pricing' || route.path === '/pricing' || route.path.startsWith('/settings/billing')
-  ? '/settings/billing'
-  : route.path === '/settings/usage' ? '/settings/usage' : '/settings')
+const activeSection = computed(() => {
+  if (route.name === 'pricing' || route.path === '/pricing' || route.path.startsWith('/settings/billing')) {
+    return '/settings/billing'
+  }
+  const path = route.path.replace(/\/$/, '')
+  return sections.find(section => section.to === path)?.to ?? '/settings'
+})
 const returnPath = computed(() => {
   // Re-resolve after navigation or an account change; settings tabs keep one return destination.
   void route.fullPath
