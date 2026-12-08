@@ -2,6 +2,9 @@
 import { ArrowUp, LockKeyhole, PanelRightOpen, Sparkles } from '@lucide/vue'
 import SuggestionCard from '@/components/domain/SuggestionCard.vue'
 import { requestAuth } from '@/composables/useAuthGate'
+import { CHAT_MODEL_OPTIONS, DEFAULT_CHAT_MODEL_ID } from '@/domain/chat-model'
+
+const defaultModel = CHAT_MODEL_OPTIONS.find((option) => option.id === DEFAULT_CHAT_MODEL_ID)
 
 const starterPrompts = [
   { title: '整理项目', description: '归纳目标、进展、风险和下一步' },
@@ -63,7 +66,7 @@ function requireLogin(actionLabel: string) {
         <span class="guest-composer-placeholder">输入消息，或拖入文件</span>
         <span class="guest-composer-bottom">
           <span class="guest-composer-hint">可拖入图片、文件或文件夹</span>
-          <span class="guest-model-pill"><Sparkles :size="15" aria-hidden="true" /> GPT-5.5</span>
+          <span v-if="defaultModel" class="guest-model-pill"><Sparkles :size="15" aria-hidden="true" /> {{ defaultModel.name }}</span>
           <span class="guest-context-copy">当前项目 / 知识库</span>
           <span class="guest-send" aria-hidden="true"><ArrowUp :size="20" :stroke-width="2" /></span>
         </span>
