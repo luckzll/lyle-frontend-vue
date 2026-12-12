@@ -501,6 +501,22 @@ export function getMemorySchemaStatus() {
   return http.get<MemorySchemaStatus>('/memory/schema')
 }
 
+export interface MemorySlotOption {
+  path: string
+  label: string
+  categoryLabel: string
+  enabled: boolean
+}
+
+let memorySlotCatalogRequest: Promise<MemorySlotOption[]> | undefined
+
+export function getMemorySlotCatalog() {
+  memorySlotCatalogRequest ??= http.get<{ revision: number; slots: MemorySlotOption[] }>('/memory/slot-catalog')
+    .then(({ data }) => data.slots)
+    .finally(() => { memorySlotCatalogRequest = undefined })
+  return memorySlotCatalogRequest
+}
+
 export function getMemoryFacts() {
   return http.get<{ items: MemoryFact[]; migration: { conflicts: string[]; unmappedKeys?: string[] } }>('/memory/facts')
 }

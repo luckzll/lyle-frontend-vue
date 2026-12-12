@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { BrainCircuit, ChevronRight, LoaderCircle, Pencil } from '@lucide/vue'
 import type { MemoryItem } from '@/api/types'
-import { MEMORY_CATEGORY_OPTIONS, memoryCandidateSourceText, memoryCategoryLabel, memoryTargetKey } from '@/domain/memory-presentation'
+import { getMemorySlotCatalog, type MemorySlotOption } from '@/api/app'
+import { memoryCandidateSourceText, memoryCategoryLabel, memoryTargetKey } from '@/domain/memory-presentation'
 
 const props = defineProps<{ item: MemoryItem; loading?: boolean }>()
 const emit = defineEmits<{
@@ -20,22 +21,45 @@ const id = useId()
 const categoryId = `${id}-category`
 const valueId = `${id}-value`
 const sourceId = `${id}-source`
-const categoryOptions = computed(() => {
-  const targetKey = memoryTargetKey(props.item)
-  return MEMORY_CATEGORY_OPTIONS.some(option => option.value === targetKey) || !targetKey
-    ? MEMORY_CATEGORY_OPTIONS
-    : [{ value: targetKey, label: memoryCategoryLabel(props.item) }, ...MEMORY_CATEGORY_OPTIONS]
+const slots = ref<MemorySlotOption[]>([])
+const catalogError = ref(false)
+const currentSlot = computed(() => slots.value.find(slot => slot.path === (props.item.schemaPath || memoryTargetKey(props.item))))
+const categoryLabel = computed(() => currentSlot.value?.label || memoryCategoryLabel(props.item))
+const categoryGroups = computed(() => {
+  const groups = new Map<string, MemorySlotOption[]>()
+  for (const slot of slots.value) {
+    if (!slot.enabled) continue
+    const options = groups.get(slot.categoryLabel) ?? []
+    options.push(slot)
+    groups.set(slot.categoryLabel, options)
+  }
+  return groups
 })
+const draftIsAvailable = computed(() => slots.value.some(slot => slot.path === draftCategory.value && slot.enabled))
 const canConfirm = computed(() => editing.value
-  ? Boolean(draftCategory.value.trim() && draftValue.value.trim())
-  : Boolean(memoryTargetKey(props.item).trim() && props.item.value?.trim()))
+  ? Boolean(draftIsAvailable.value && draftValue.value.trim())
+  : Boolean(currentSlot.value?.enabled !== false && memoryTargetKey(props.item).trim() && props.item.value?.trim()))
+
+async function loadCatalog() {
+  try {
+    slots.value = await getMemorySlotCatalog()
+    catalogError.value = false
+  } catch {
+    catalogError.value = true
+  }
+}
+
+onMounted(loadCatalog)
 
 async function startEditing() {
-  draftCategory.value = memoryTargetKey(props.item)
+  if (editing.value) return
+  draftCategory.value = currentSlot.value?.path || memoryTargetKey(props.item)
   draftValue.value = props.item.value || ''
   editing.value = true
   await nextTick()
   valueInput.value?.focus()
+  await loadCatalog()
+  if (editing.value && !draftIsAvailable.value) draftCategory.value = currentSlot.value?.enabled ? currentSlot.value.path : ''
 }
 
 function applyEdit() {
@@ -62,7 +86,7 @@ function confirm() {
     </header>
 
     <div v-if="!editing" class="personal-memory-content">
-      <span class="personal-memory-category">{{ memoryCategoryLabel(item) }}</span>
+      <span class="personal-memory-category">{{ categoryLabel }}</span>
       <p class="personal-memory-value">{{ item.value }}</p>
       <button class="personal-memory-text-button personal-memory-edit" type="button" :disabled="loading" @click="startEditing">
         <Pencil :size="16" aria-hidden="true" />修改
@@ -71,12 +95,15 @@ function confirm() {
     <div v-else class="personal-memory-editor" @keydown.esc.stop="editing = false">
       <label :for="categoryId">记忆分类</label>
       <select :id="categoryId" v-model="draftCategory" :disabled="loading">
-        <option v-if="!draftCategory" value="" disabled>选择分类</option>
-        <option v-for="option in categoryOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+        <option value="" disabled>选择槽位</option>
+        <optgroup v-for="[group, options] in categoryGroups" :key="group" :label="group">
+          <option v-for="option in options" :key="option.path" :value="option.path">{{ option.label }}</option>
+        </optgroup>
       </select>
       <label :for="valueId">记忆内容</label>
       <textarea :id="valueId" ref="valueInput" v-model="draftValue" rows="2" :disabled="loading" />
       <div class="personal-memory-editor-actions">
+        <button v-if="catalogError" class="personal-memory-text-button" type="button" @click="loadCatalog">重新加载槽位</button>
         <button class="personal-memory-text-button" type="button" :disabled="loading" @click="editing = false">取消修改</button>
         <button class="personal-memory-text-button personal-memory-done" type="button" :disabled="loading || !canConfirm" @click="applyEdit">完成修改</button>
       </div>
