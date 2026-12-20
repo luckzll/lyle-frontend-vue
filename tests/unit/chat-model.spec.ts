@@ -7,6 +7,22 @@ import {
 } from '../../src/domain/chat-model'
 
 describe('chat model selection', () => {
+  it('offers the verified Bailian models without duplicate IDs', () => {
+    const ids = CHAT_MODEL_OPTIONS.map(option => option.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toEqual(expect.arrayContaining([
+      'qwen3.8-flash',
+      'qwen4-max',
+      'qwen4-35b-a3b',
+      'deepseek-v4.1-flash',
+      'kimi-k3.1-pro',
+      'glm-5.4',
+      'glm-5.3-prime',
+      'kimi-k2.7-code',
+      'qwen3-coder-flash',
+    ]))
+  })
+
   it('keeps every supported model id', () => {
     for (const option of CHAT_MODEL_OPTIONS) {
       expect(resolveChatModelId(option.id)).toBe(option.id)
