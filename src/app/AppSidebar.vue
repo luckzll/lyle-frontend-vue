@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ChevronDown } from '@lucide/vue'
 import type { User } from '@/api/types'
 import AccountMenu from '@/components/layout/AccountMenu.vue'
+import LyleMark from '@/components/ui/LyleMark.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
 import { requestAuth } from '@/composables/useAuthGate'
 import {
@@ -68,7 +69,7 @@ function openGuestItem(item: NavigationItem) {
     :aria-label="collapsed ? '主导航（已折叠）' : '主导航'"
   >
     <RouterLink class="app-sidebar__brand" :to="user ? '/dashboard' : '/'" aria-label="Lyle AI 工作台">
-      <span class="app-sidebar__brand-mark" aria-hidden="true">L</span>
+      <LyleMark />
       <span v-if="!collapsed" class="app-sidebar__brand-copy">
         <strong>Lyle AI</strong>
         <small>个人工作台</small>
@@ -180,20 +181,6 @@ function openGuestItem(item: NavigationItem) {
   border-bottom: 1px solid var(--sidebar-border);
   padding: 0 var(--lyle-space-4);
   color: var(--foreground);
-}
-
-.app-sidebar__brand-mark {
-  display: grid;
-  width: 2.25rem;
-  height: 2.25rem;
-  flex: 0 0 2.25rem;
-  place-items: center;
-  border-radius: var(--lyle-radius-lg);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  box-shadow: var(--lyle-shadow-sm);
-  font-size: 1rem;
-  font-weight: 800;
 }
 
 .app-sidebar__brand-copy {

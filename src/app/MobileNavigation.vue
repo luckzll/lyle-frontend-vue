@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, X } from '@lucide/vue'
 import type { User } from '@/api/types'
 import AccountMenu from '@/components/layout/AccountMenu.vue'
+import LyleMark from '@/components/ui/LyleMark.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
 import {
   getNavigationBadge,
@@ -148,7 +149,7 @@ onBeforeUnmount(() => {
         >
           <header class="mobile-navigation__header">
             <RouterLink class="mobile-navigation__brand" :to="user ? '/dashboard' : '/'" @click="close">
-              <span class="mobile-navigation__brand-mark" aria-hidden="true">L</span>
+              <LyleMark />
               <span>
                 <strong id="mobile-navigation-title">Lyle AI</strong>
                 <small>个人工作台</small>
@@ -261,18 +262,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--lyle-space-3);
   color: var(--foreground);
-}
-
-.mobile-navigation__brand-mark {
-  display: grid;
-  width: 2.25rem;
-  height: 2.25rem;
-  flex: 0 0 2.25rem;
-  place-items: center;
-  border-radius: var(--lyle-radius-lg);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 800;
 }
 
 .mobile-navigation__brand > span:last-child {
