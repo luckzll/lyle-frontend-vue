@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from 'vue'
-import { ArrowRight, LogIn, Sparkles, X } from '@lucide/vue'
+import { ArrowRight, LogIn, X } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import AppButton from '@/components/ui/AppButton.vue'
+import LyleMark from '@/components/ui/LyleMark.vue'
 import { authGateState, closeAuthGate } from '@/composables/useAuthGate'
 import { safeRedirect } from '@/domain/auth-redirect'
 
@@ -44,9 +45,7 @@ async function continueToLogin() {
   >
     <section class="auth-required-card">
       <header>
-        <span class="auth-required-icon" aria-hidden="true">
-          <Sparkles :size="21" :stroke-width="1.8" />
-        </span>
+        <LyleMark :size="42" />
         <button class="auth-required-close" type="button" aria-label="关闭登录提示" @click="close">
           <X :size="18" :stroke-width="1.8" aria-hidden="true" />
         </button>
@@ -115,16 +114,6 @@ footer {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-}
-
-.auth-required-icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  border-radius: var(--radius-lg);
-  background: var(--primary-soft);
-  color: var(--primary);
 }
 
 .auth-required-close {
