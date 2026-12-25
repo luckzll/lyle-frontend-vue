@@ -54,6 +54,25 @@ export type BillingLedgerEntry = {
   metadata: Record<string, unknown>
 }
 
+export type CreditGrantNotice = {
+  id: string
+  creditMicros: number
+  balanceAfterMicros: number
+  occurredAt: string
+  expiresAt: string | null
+  reason: string
+}
+
+export function getCreditGrantNotices(signal: AbortSignal) {
+  return http.get<CreditGrantNotice[]>('/billing/account/grant-notices', { signal, timeout: 10000 })
+}
+
+export function markCreditGrantRead(id: string, signal: AbortSignal) {
+  return http.post<{ read: boolean }>(
+    `/billing/account/grant-notices/${encodeURIComponent(id)}/read`, null, { signal, timeout: 10000 }
+  )
+}
+
 export type BillingProductSnapshot = {
   productCode: string
   productType: 'PLAN' | 'CREDIT_PACK'

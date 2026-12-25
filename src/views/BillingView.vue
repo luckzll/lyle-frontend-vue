@@ -1,19 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ArrowRight, CreditCard, Info, ReceiptText, Sparkles, Trash2, XCircle } from '@lucide/vue'
 import {
   closeBillingOrder,
   deleteBillingOrder,
   getBillingRefunds,
+  type BillingLedgerEntry,
   type BillingOrder,
   type BillingRefund
 } from '@/api/billing'
 import BillingStatusBadge from '@/components/billing/BillingStatusBadge.vue'
 import SettingsFrame from '@/components/settings/SettingsFrame.vue'
-import { formatBillingTime, formatCredits, ledgerLabel, refundStatusLabel } from '@/domain/billing'
+import { formatBillingTime, formatCredits, formatGrantCredits, grantValidity, ledgerLabel, refundStatusLabel } from '@/domain/billing'
 import { useBillingStore } from '@/stores/billing'
 
 const store = useBillingStore()
+const route = useRoute()
+const ledgerSection = ref<HTMLElement>()
+function isGrant(entry: BillingLedgerEntry) {
+  return entry.entryType === 'MANUAL_ADJUSTMENT' && entry.direction === 'CREDIT'
+}
 const refunds = ref<BillingRefund[]>([])
 const error = ref('')
 const ledgerFilter = ref('')
@@ -23,14 +30,20 @@ const visibleLedger = computed(() => ledgerFilter.value
   ? store.ledger.filter((entry) => {
       if (ledgerFilter.value === 'CREDIT') return entry.direction === 'CREDIT'
       if (ledgerFilter.value === 'DEBIT') return entry.direction === 'DEBIT'
-      return ['EXPIRATION', 'REFUND_REVERSAL', 'CORRECTION'].includes(entry.entryType)
+      return ['EXPIRATION', 'REFUND_REVERSAL', 'CORRECTION', 'MANUAL_ADJUSTMENT', 'ADMIN_DEDUCTION'].includes(entry.entryType)
     })
   : store.ledger
 )
 
-onMounted(() => {
-  void load()
-})
+watch(() => route.query.grant, async (id) => {
+  if (route.name !== 'billing') return
+  ledgerFilter.value = ''
+  await load()
+  if (!id || id !== route.query.grant) return
+  await nextTick()
+  const target = ledgerSection.value?.querySelector('.selected-grant') ?? ledgerSection.value
+  target?.scrollIntoView({ block: 'center' })
+}, { immediate: true })
 
 async function load() {
   error.value = ''
@@ -120,7 +133,7 @@ async function deleteOrder(order: BillingOrder) {
           </article>
         </section>
 
-        <section class="billing-section" aria-labelledby="ledger-title">
+        <section ref="ledgerSection" class="billing-section" aria-labelledby="ledger-title">
           <header>
             <div>
               <h3 id="ledger-title">额度明细</h3>
@@ -138,17 +151,20 @@ async function deleteOrder(order: BillingOrder) {
             </div>
           </header>
           <div v-if="visibleLedger.length" class="ledger-list">
-            <article v-for="(entry, index) in visibleLedger" :key="`${entry.sourceId}-${entry.entryType}-${index}`">
+            <article v-for="(entry, index) in visibleLedger" :key="`${entry.sourceId}-${entry.entryType}-${index}`"
+              :class="{ 'selected-grant': isGrant(entry) && entry.sourceId === route.query.grant }">
               <span class="ledger-icon" :class="entry.direction.toLowerCase()">
                 <Sparkles :size="15" aria-hidden="true" />
               </span>
               <div>
-                <strong>{{ ledgerLabel(entry.entryType) }}</strong>
+                <strong>{{ isGrant(entry) ? '平台发放额度' : ledgerLabel(entry.entryType) }}</strong>
+                <span v-if="isGrant(entry) && entry.metadata?.reason" class="grant-reason">{{ entry.metadata.reason }}</span>
                 <span>{{ formatBillingTime(entry.occurredAt) }}</span>
+                <span v-if="isGrant(entry)">{{ grantValidity(entry.expiresAt) }}</span>
               </div>
               <p :class="entry.direction.toLowerCase()">
-                {{ entry.direction === 'CREDIT' ? '+' : '−' }}{{ formatCredits(entry.creditMicros) }}
-                <span>余额 {{ formatCredits(entry.balanceAfterMicros) }}</span>
+                {{ entry.direction === 'CREDIT' ? '+' : '−' }}{{ isGrant(entry) ? formatGrantCredits(entry.creditMicros) : formatCredits(entry.creditMicros) }}
+                <span>余额 {{ isGrant(entry) ? formatGrantCredits(entry.balanceAfterMicros) : formatCredits(entry.balanceAfterMicros) }}</span>
               </p>
             </article>
           </div>
@@ -241,6 +257,8 @@ async function deleteOrder(order: BillingOrder) {
 .ledger-list article { display: grid; align-items: center; padding: 12px 2px; }
 .ledger-list article { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
 .ledger-list article:first-child, .order-row:first-child { border-top: 0; }
+.ledger-list .selected-grant { background: var(--primary-soft); border-radius: 8px; padding-inline: 8px; }
+.ledger-list .grant-reason { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--foreground); }
 .ledger-icon, .order-main > span:first-child { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 8px; background: var(--primary-soft); color: var(--primary); }
 .ledger-icon.debit { background: var(--surface-muted); color: var(--muted-foreground); }
 .ledger-list article > div, .ledger-list article > p, .order-main > div { display: grid; gap: 2px; margin: 0; }

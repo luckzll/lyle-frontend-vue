@@ -1,5 +1,14 @@
 import { parseServerDateTime } from './date-time'
 
+// Manual grants allow up to six decimal places, including amounts below 0.01.
+export function formatGrantCredits(micros: number) {
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 }).format(micros / 1_000_000)
+}
+
+export function grantValidity(expiresAt?: string | null) {
+  return expiresAt ? `有效期至 ${formatBillingTime(expiresAt)}（北京时间）` : '长期有效'
+}
+
 export function formatCredits(value: number) {
   const credits = Math.max(0, Number(value || 0)) / 1_000_000
   return new Intl.NumberFormat('zh-CN', {
