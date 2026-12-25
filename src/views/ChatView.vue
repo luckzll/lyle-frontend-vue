@@ -228,7 +228,7 @@ const initializing = ref(true)
 const debugControlsEnabled = computed(() => route.query.debug === '1')
 const showDebug = ref(debugControlsEnabled.value)
 const error = ref('')
-const commercialQuotaError = ref(false)
+const commercialQuotaError = ref('')
 const conversationId = ref('')
 const { drafts: documentDrafts, activeId: activeDocumentId, open: documentOpen, busy: documentBusy, notice: documentNotice, error: documentError, reference: documentReference, replyTargets, create: createDocument, fromReply: draftFromReply, read: readDocument, applyReply, promote: promoteDocumentScope } = useDocumentWorkspace(conversationId, computed(() => String(authState.user?.id || '')))
 const { workspaceElement, expanded: workspaceExpanded, resizing: workspaceResizing, style: workspaceStyle, percentage: workspacePercentage, minimumPercentage: workspaceMinimumPercentage, maximumPercentage: workspaceMaximumPercentage, start: startWorkspaceResize, move: moveWorkspaceResize, finish: finishWorkspaceResize, keydown: workspaceResizeKeydown, reset: resetWorkspaceWidth } = useChatWorkspaceLayout()
@@ -712,6 +712,7 @@ function detachConversation() {
 async function loadConversation(id: string) {
   if (viewDisposed) return
   detachConversation()
+  commercialQuotaError.value = ''
   const epoch = conversationEpoch
   messages.value = []
   handoffProject.value = null
@@ -832,7 +833,7 @@ async function syncConversationLocation(id: string) {
 function resetNewConversation() {
   detachConversation()
   error.value = ''
-  commercialQuotaError.value = false
+  commercialQuotaError.value = ''
   handoffProject.value = null
   resetAttachments()
   editingTitle.value = false
@@ -992,6 +993,7 @@ function settlePendingDebugState(message?: Message) {
 
 async function submit(retryContext?: RetryTurnContext) {
   const retryUser = retryContext ? messages.value[retryContext.userIndex] : undefined
+  const draftText = input.value
   const text = retryUser?.content ?? input.value.trim()
   if (loading.value || (!retryContext && composerDisabled.value)) return
   if (retryContext && (!retryUser || retryUser.role !== 'user' || !conversationId.value)) {
@@ -1026,7 +1028,7 @@ async function submit(retryContext?: RetryTurnContext) {
   }
   loading.value = true
   error.value = ''
-  commercialQuotaError.value = false
+  commercialQuotaError.value = ''
   const controller = new AbortController()
   streamController.value = controller
   const epoch = conversationEpoch
@@ -1034,6 +1036,7 @@ async function submit(retryContext?: RetryTurnContext) {
   let activeConversationId = conversationId.value
   let streamError = ''
   let receivedDone = false
+  let restoreDraft: (() => void) | undefined
   const targetMessage = () => {
     if (epoch !== conversationEpoch || activeConversationId !== conversationId.value) return undefined
     const target = messages.value[assistantIndex]
@@ -1069,8 +1072,25 @@ async function submit(retryContext?: RetryTurnContext) {
       toolSelection: toolSelection.value
     }, {
       onOpen: () => {
-        if (!liveTarget()) return
-        if (!retryContext) { input.value = ''; commitReadyAttachments() }
+        if (!liveTarget() || retryContext) return
+        // HTTP 200 starts the stream before the server has reserved the user's credits.
+        const clearedText = input.value === draftText
+        if (clearedText) input.value = ''
+        const sent = attachmentDrafts.value.filter(draft => draft.attachmentId && attachmentIds.includes(draft.attachmentId))
+        const queued = attachmentDrafts.value.filter(draft => !sent.includes(draft))
+        const skipped = attachmentSkipped.value
+        attachmentDrafts.value = sent
+        commitReadyAttachments()
+        attachmentDrafts.value = queued
+        restoreDraft = () => {
+          if (clearedText) input.value = [draftText, input.value].filter(Boolean).join('\n')
+          for (const draft of sent) {
+            if (draft.previewUrl?.startsWith('blob:')) draft.previewUrl = URL.createObjectURL(draft.file)
+          }
+          attachmentDrafts.value = [...sent, ...attachmentDrafts.value]
+          attachmentSkipped.value = [...skipped, ...attachmentSkipped.value]
+          attachmentAnnouncement.value = sent.length ? '附件已保留，请稍后重新发送。' : ''
+        }
       },
       onDelta: (chunk) => {
         const target = liveTarget()
@@ -1175,14 +1195,18 @@ async function submit(retryContext?: RetryTurnContext) {
   } catch (exception) {
     if (epoch !== conversationEpoch || controller.signal.aborted || cancellingTurnId.value === turnId) return
     const target = targetMessage()
-    if (target && !shouldRecoverChatTurn(target)) { settlePendingDebugState(target); return }
     if (exception instanceof HttpStreamError && exception.status === 402) {
-      commercialQuotaError.value = true
+      restoreDraft?.()
+      commercialQuotaError.value = exception.message
       error.value = ''
-      if (!retryContext && target && assistantIndex > 0) messages.value.splice(assistantIndex - 1, 2)
+      if (!retryContext && target && assistantIndex > 0) {
+        messages.value.splice(assistantIndex - 1, 2)
+        replyTargets.delete(turnId)
+      }
       else if (target) { target.phase = 'FAILED'; target.statusText = exception.message; settlePendingDebugState(target) }
       return
     }
+    if (target && !shouldRecoverChatTurn(target)) { settlePendingDebugState(target); return }
     if (target && (!(exception instanceof HttpStreamError) || exception.status >= 500 || [408, 409].includes(exception.status))) {
       if (streamController.value === controller) streamController.value = null
       await recoverInterruptedTurn(target)
@@ -2439,11 +2463,11 @@ function formatBriefTime(value?: string | null) {
     <p v-if="sourceReplayNotice" class="source-replay-notice" role="status">{{ sourceReplayNotice }}</p>
     <section v-if="commercialQuotaError" class="commercial-quota-card" role="alert">
       <div>
-        <strong>当前 AI 额度不足</strong>
-        <p>输入和附件草稿已保留。购买完成后请返回并主动重新发送，本任务不会自动执行。</p>
+        <strong>{{ commercialQuotaError }}</strong>
+        <p>消息和附件已保留。请保留本页，额度可用后手动重试。</p>
       </div>
-      <RouterLink :to="{ path: '/pricing', query: { returnTo: route.fullPath } }">升级套餐或购买额度</RouterLink>
-      <button type="button" @click="commercialQuotaError = false">稍后再试</button>
+      <RouterLink :to="{ path: '/pricing', query: { returnTo: route.fullPath } }" target="_blank" rel="noopener">升级套餐或购买额度</RouterLink>
+      <button type="button" @click="commercialQuotaError = ''">稍后再试</button>
     </section>
     <p v-if="briefError" class="alert danger">{{ briefError }}</p>
 

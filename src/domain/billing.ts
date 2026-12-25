@@ -10,10 +10,7 @@ export function grantValidity(expiresAt?: string | null) {
 }
 
 export function formatCredits(value: number) {
-  const credits = Math.max(0, Number(value || 0)) / 1_000_000
-  return new Intl.NumberFormat('zh-CN', {
-    maximumFractionDigits: credits < 10 ? 2 : 0
-  }).format(credits)
+  return formatGrantCredits(Math.max(0, Number(value || 0)))
 }
 
 export function formatBillingTime(value?: string | null) {

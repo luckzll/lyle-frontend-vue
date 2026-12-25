@@ -1,4 +1,5 @@
 import { getAuthToken, initializeAuth } from '@/auth'
+import { quotaError, quotaResponseError } from './app'
 import type { WorkspaceMessage } from '@/domain/local-workspace'
 import type { ChatModelId } from '@/domain/chat-model'
 import { MAX_WORKSPACE_CLIENT_BYTES, validateWorkspaceImages } from '@/domain/local-workspace-images'
@@ -23,10 +24,12 @@ export async function workspaceStep(messages: WorkspaceMessage[], signal: AbortS
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body
   })
+  if (response.status === 402) throw await quotaResponseError(response)
   if (!response.ok || !response.body) throw new Error(response.status === 401 ? '请重新登录后连接本地项目' : '模型服务暂不可用，请检查额度或稍后重试')
   const reader = response.body.getReader(); const decoder = new TextDecoder()
   let buffer = ''; let result: WorkspaceMessage | null = null
   const parse = () => {
+    buffer = buffer.replace(/\r\n/g, '\n')
     let at: number
     while ((at = buffer.indexOf('\n\n')) >= 0) {
       const block = buffer.slice(0, at); buffer = buffer.slice(at + 2)
@@ -34,6 +37,7 @@ export async function workspaceStep(messages: WorkspaceMessage[], signal: AbortS
       const text = block.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n')
       if (!text) continue
       const data = JSON.parse(text)
+      if (event === 'error' && Number(data.status) === 402) throw quotaError(data.message || data.detail)
       if (event === 'error') throw new Error(String(data.message || '请求失败'))
       if (event === 'delta' && typeof data.text === 'string') onDelta(data.text)
       if (event === 'result') result = data as WorkspaceMessage

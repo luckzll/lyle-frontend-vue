@@ -7,8 +7,9 @@ import { workspaceStep, workspaceStepBody } from '@/api/local-workspace'
 import ToolPicker from '@/components/chat/ToolPicker.vue'
 import { useToolSelection } from '@/composables/useToolSelection'
 import { CLI_LABELS, invokeIntegratedTool, isIntegratedTool } from '@/api/integrations'
-import { confirmPendingOperation as approveToolOperation, rejectPendingOperation as rejectToolOperation } from '@/api/app'
+import { HttpStreamError, confirmPendingOperation as approveToolOperation, rejectPendingOperation as rejectToolOperation } from '@/api/app'
 import { CHAT_MODEL_OPTIONS, CHAT_MODEL_STORAGE_KEY, resolveChatModelId, type ChatModelId } from '@/domain/chat-model'
+import { useCreditRates } from '@/composables/useCreditRates'
 import LocalProjectText from '@/components/chat/LocalProjectText.vue'
 import LocalAgentProcess from '@/components/chat/LocalAgentProcess.vue'
 import LocalWorkspaceAttachments from '@/components/chat/LocalWorkspaceAttachments.vue'
@@ -32,6 +33,7 @@ import { CHAT_FILE_ACCEPT } from '@/domain/chat-attachment'
 
 type SessionKind = 'chat' | 'agent'
 const route = useRoute(); const router = useRouter()
+const { rateLabel } = useCreditRates()
 const owner = authState.user?.id
 const loaded = owner == null ? { history: { projects: [] as LocalProject[], sessions: [] as LocalSession[], activeId: null, activeProjectId: null }, error: '请登录后使用本地项目' } : loadLocalHistory(owner)
 const projects = ref<LocalProject[]>(loaded.history.projects)
@@ -63,6 +65,7 @@ const scopeMatches = (scope: AttachmentScope) => isActive() && JSON.stringify(at
 function refreshAttachments() { attachments.value = attachmentScope.value ? localAttachments(attachmentScope.value) : [] }
 watch(attachmentScope, (scope, previous) => { if (previous) resetAttachmentPermissions(previous); attachments.value = scope ? localAttachments(scope) : [] }, { flush: 'sync', immediate: true })
 const input = ref(''); const error = ref(''); const storageError = ref(loaded.error || '')
+const quotaNotice = ref('')
 const loading = ref(false); const connecting = ref(false); const dragging = ref(false)
 const hasRecovery = ref(owner != null && !!getLocalHistoryRecovery(owner))
 const turns = ref<LocalTurn[]>([]); let transcript: WorkspaceMessage[] = []
@@ -204,7 +207,7 @@ async function restoreSession(session: LocalSession) {
   renaming.value = false
   turns.value = JSON.parse(JSON.stringify(session.turns)) as LocalTurn[]
   transcript = JSON.parse(JSON.stringify(session.transcript)) as WorkspaceMessage[]
-  input.value = session.draft; error.value = ''; resetConnection()
+  input.value = session.draft; error.value = ''; quotaNotice.value = ''; resetConnection()
   restoring = false
   await restoreConnection(session.projectId, session.id)
   if (!isActive() || activeProjectId.value !== session.projectId || activeId.value !== session.id) return
@@ -551,6 +554,12 @@ function composerKeydown(event: KeyboardEvent) {
 }
 async function send() {
   if (!canSend.value) return
+  quotaNotice.value = ''
+  const draft = input.value
+  const previousTitle = activeSession.value!.title
+  const previousTranscript = transcript
+  let quotaRejected = false
+  let receivedStep = false
   const scope = currentAttachmentScope()
   const currentAttachments = localAttachments(scope)
   const activeWorkspace = new LocalConversationWorkspace(workspace.value, currentAttachments)
@@ -579,8 +588,7 @@ async function send() {
   const rejectedExternal = new Set<string>()
   let lastExplanation = ''
   transcript = queuedTranscript
-  for (const attachment of currentAttachments) if (attachment.image) removeLocalAttachment(scope, attachment.id)
-  refreshAttachments(); persist(); await scrollToBottom(true)
+  persist(); await scrollToBottom(true)
   try {
     for (let step = 0; step < 16; step++) {
       assertCurrentTurn()
@@ -592,6 +600,7 @@ async function send() {
       const activity = current.activities[current.activities.length - 1]!
       const modelResult = await workspaceStep(transcript, signal, text => { commentary += text; activity.detail = commentary; void scrollToBottom() }, { mode: executionKind, workspaceConnected: activeWorkspace.connected, modelId: chatModelId.value, toolSelection: selectedTools })
       assertCurrentTurn()
+      receivedStep = true
       const result = imageBatches.prepare(modelResult, transcript)
       if (result.content !== modelResult.content) activity.detail = result.content
       activity.status = 'done'; transcript.push(result)
@@ -682,13 +691,31 @@ async function send() {
       if (step === 15) throw new Error('已达到本轮 16 步上限；' + (imageBatches.pendingCount ? `尚有 ${imageBatches.pendingCount} 张图片未读取；` : '') + '已完成的文件修改保留，请检查后继续')
     }
   } catch (e) {
+    if (!signal.aborted && scopeMatches(scope) && e instanceof HttpStreamError && e.status === 402) {
+      quotaRejected = true
+      quotaNotice.value = e.message + (receivedStep
+        ? '本轮已停止，已执行的操作会保留。请核对执行记录后再手动重试。'
+        : '草稿和附件已保留，请在本页手动重试。')
+      input.value = draft
+      // Never erase the activity log if a previous step may have modified files.
+      if (!receivedStep) {
+        turns.value.pop()
+        activeSession.value!.title = previousTitle
+        transcript = previousTranscript
+        return
+      }
+    }
     const message = signal.aborted ? (attemptedExternal.size ? '任务已停止；已发出的外部操作可能仍在完成，请查看执行记录。已完成的文件修改保留。' : '任务已停止，已完成的文件修改保留。') : e instanceof Error ? e.message : '任务失败'
-    error.value = message
+    if (!quotaRejected) error.value = message
     if (lastExplanation) current.answer = lastExplanation
     current.activities.push({ label: message, status: 'error' })
     transcript.splice(checkpoint)
     for (const activity of current.activities) if (activity.status === 'running' || activity.status === 'waiting') activity.status = 'error'
   } finally {
+    if (!quotaRejected && scopeMatches(scope)) {
+      for (const attachment of currentAttachments) if (attachment.image) removeLocalAttachment(scope, attachment.id)
+      refreshAttachments()
+    }
     answerExternal = null; externalPreview.value = null
     imageBatches.cancel()
     loading.value = false; controller = null; answerChange = null; preview.value = undefined; previewWorkspace.value = undefined
@@ -898,6 +925,11 @@ onBeforeUnmount(() => { leave(); mounted = false; if (saveTimer) clearTimeout(sa
       <div class="composer-dock">
         <button v-if="hasRecovery" class="text-button recovery-export" @click="exportRecovery"><Download :size="13" />导出此前未能读取的原始记录</button>
         <p v-if="storageError" class="error-note" role="alert"><strong>记录尚未保存：</strong>{{ storageError }} <button class="text-button" :disabled="!turns.length" @click="exportConversation">导出备份</button><button class="text-button" @click="persist">重试保存</button></p>
+        <p v-if="quotaNotice" class="error-note" role="alert">
+          {{ quotaNotice }}
+          <RouterLink class="quota-link" :to="{ path: '/pricing', query: { returnTo: route.fullPath } }" target="_blank" rel="noopener">升级套餐或购买额度</RouterLink>
+          <button class="icon-button" aria-label="关闭额度提示" @click="quotaNotice = ''"><X :size="15" /></button>
+        </p>
         <p v-if="error" class="error-note" role="alert">{{ error }}<button class="icon-button" aria-label="关闭提示" @click="error = ''"><X :size="15" /></button></p>
         <form v-if="activeSession" class="local-composer" @submit.prevent="send">
           <input ref="attachmentFilesInput" type="file" multiple :accept="CHAT_FILE_ACCEPT + ',' + WORKSPACE_DOCUMENT_ACCEPT" hidden aria-label="选择会话文件" @change="attachmentInputChanged" @cancel="cancelAttachmentInput" />
@@ -914,7 +946,7 @@ onBeforeUnmount(() => { leave(); mounted = false; if (saveTimer) clearTimeout(sa
               <Sparkles :size="15" aria-hidden="true" />
               <span class="sr-only">项目对话模型</span>
               <select v-model="chatModelId" aria-label="项目对话模型" :disabled="busy">
-                <option v-for="option in CHAT_MODEL_OPTIONS" :key="option.id" :value="option.id">{{ option.name }}</option>
+                <option v-for="option in CHAT_MODEL_OPTIONS" :key="option.id" :value="option.id">{{ option.name }}{{ rateLabel(option.id) }}</option>
               </select>
               <ChevronDown :size="14" aria-hidden="true" />
             </label>
@@ -1035,6 +1067,7 @@ button,input,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:
 .composer-permission-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .composer-permission-popover{top:auto;bottom:calc(100% + 8px)}
 .change-card footer{flex-wrap:wrap}.change-card footer .connect-button{white-space:normal;text-align:center}
+.quota-link{color:var(--primary);font-weight:600;text-decoration:underline}
 .local-composer textarea{height:54px;min-height:54px}
 .local-composer footer{min-height:36px;padding-top:0;border-top:0;margin-top:8px}
 .composer-mode{gap:7px;font-size:11px}
