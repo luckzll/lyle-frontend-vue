@@ -6,6 +6,9 @@ import AttachmentTray from './AttachmentTray.vue'
 import type { ChatAttachmentDraft } from '@/domain/chat-attachment'
 import type { DirectorySkip } from '@/domain/directory-entry'
 import type { ChatModelId, ChatModelOption } from '@/domain/chat-model'
+import { useCreditRates } from '@/composables/useCreditRates'
+
+const { rateLabel } = useCreditRates()
 
 const props = defineProps<{
   modelValue: string
@@ -211,12 +214,12 @@ defineExpose({ focus: () => textarea.value?.focus({ preventScroll: true }) })
         <button ref="attachmentTrigger" class="attachment-trigger" type="button" data-testid="chat-attach-trigger" aria-label="添加附件" title="添加图片、文件或文件夹" aria-haspopup="menu" :aria-expanded="commandOpen" :aria-controls="commandOpen ? menuId : undefined" @click="toggleAttachments" @keydown.down.prevent="attachmentOpen = true; nextTick(() => attachmentMenu?.focusEdge())">
           <Plus :size="20" aria-hidden="true" />
         </button>
-        <label class="model-picker" :title="selectedModel?.description">
+        <label class="model-picker" :title="(selectedModel?.description ?? '') + rateLabel(chatModelId)">
           <Sparkles :size="14" aria-hidden="true" />
           <span class="visually-hidden">对话模型</span>
           <select data-testid="chat-model-select" :value="chatModelId" aria-label="对话模型" :disabled="loading" @change="selectModel">
             <option v-for="option in modelOptions" :key="option.id" :value="option.id">
-              {{ option.name }}
+              {{ option.name }}{{ rateLabel(option.id) }}
             </option>
           </select>
           <ChevronDown :size="13" aria-hidden="true" />

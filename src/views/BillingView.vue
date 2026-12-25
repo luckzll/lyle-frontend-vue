@@ -14,8 +14,10 @@ import BillingStatusBadge from '@/components/billing/BillingStatusBadge.vue'
 import SettingsFrame from '@/components/settings/SettingsFrame.vue'
 import { formatBillingTime, formatCredits, formatGrantCredits, grantValidity, ledgerLabel, refundStatusLabel } from '@/domain/billing'
 import { useBillingStore } from '@/stores/billing'
+import { useCreditRates } from '@/composables/useCreditRates'
 
 const store = useBillingStore()
+const { rows: rateRows, imagePrice } = useCreditRates()
 const route = useRoute()
 const ledgerSection = ref<HTMLElement>()
 function isGrant(entry: BillingLedgerEntry) {
@@ -133,6 +135,23 @@ async function deleteOrder(order: BillingOrder) {
           </article>
         </section>
 
+        <details v-if="rateRows.length" class="billing-section rate-list">
+          <summary>AI 扣点规则与模型价格</summary>
+          <p>下表为每千 Token 消耗的点数，按实际用量结算。缓存命中部分按读取价计算，输入不重复扣点。长文本按单次输入总量选档，峰谷价使用北京时间。</p>
+          <p>一次操作可能包含聊天、意图识别、记忆提取等多次调用，分别记账。生成或编辑图片每次 {{ imagePrice }} 点。余额不足时最多扣至零。</p>
+          <div class="rate-scroll">
+            <table>
+              <thead><tr><th>模型</th><th>输入 Token / 时段</th><th>输入</th><th>输出</th><th>读取缓存</th><th>写入缓存</th></tr></thead>
+              <tbody>
+                <tr v-for="row in rateRows" :key="row.name + row.range">
+                  <th scope="row">{{ row.name }}</th><td>{{ row.range }}</td><td>{{ row.input }}</td>
+                  <td>{{ row.output }}</td><td>{{ row.read }}</td><td>{{ row.write }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
         <section ref="ledgerSection" class="billing-section" aria-labelledby="ledger-title">
           <header>
             <div>
@@ -159,6 +178,7 @@ async function deleteOrder(order: BillingOrder) {
               <div>
                 <strong>{{ isGrant(entry) ? '平台发放额度' : ledgerLabel(entry.entryType) }}</strong>
                 <span v-if="isGrant(entry) && entry.metadata?.reason" class="grant-reason">{{ entry.metadata.reason }}</span>
+                <span v-if="entry.entryType === 'USAGE_DEBIT' && entry.metadata?.model">{{ entry.metadata.model }}</span>
                 <span>{{ formatBillingTime(entry.occurredAt) }}</span>
                 <span v-if="isGrant(entry)">{{ grantValidity(entry.expiresAt) }}</span>
               </div>
@@ -224,6 +244,14 @@ async function deleteOrder(order: BillingOrder) {
 </template>
 
 <style scoped>
+.rate-list { min-width: 0; font-size: 13px; }
+.rate-list summary { cursor: pointer; font-weight: 650; }
+.rate-list p { margin: 10px 0; line-height: 1.6; color: var(--muted-foreground); }
+.rate-scroll { overflow-x: auto; }
+.rate-list table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rate-list th, .rate-list td { text-align: right; padding: 8px; border-bottom: 1px solid var(--border); }
+.rate-list th:first-child { text-align: left; }
+.rate-list tbody th { font-weight: 500; }
 .billing-page { display: grid; width: 100%; min-width: 0; max-width: 1100px; margin: 0 auto; gap: 14px; }
 .billing-heading, .billing-section > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .billing-heading h2, .billing-section h3 { margin: 0; color: var(--foreground); letter-spacing: -.025em; }

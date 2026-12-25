@@ -136,6 +136,18 @@ export class HttpStreamError extends Error {
   }
 }
 
+export function quotaError(reason: unknown) {
+  const reserved = typeof reason === 'string' && reason.includes('预留')
+  return new HttpStreamError(reserved
+    ? '当前 AI 额度已预留给正在处理的请求，请稍后重试或购买额度。'
+    : '当前 AI 额度不足，请升级套餐或购买额度后重试。', 402)
+}
+
+export async function quotaResponseError(response: Response) {
+  const data = await response.json().catch(() => null)
+  return quotaError(data?.detail || data?.message)
+}
+
 export type TurnStatusEvent = {
   turnId: string
   phase: 'THINKING' | 'ANALYZING' | 'GENERATING' | 'RESPONDING' | 'COMPLETED' | 'FAILED'
@@ -870,6 +882,7 @@ export async function streamMessage(
     signal: options.signal
   })
 
+  if (response.status === 402) throw await quotaResponseError(response)
   if (!response.ok || !response.body) {
     let message = `Chat stream failed: ${response.status}`
     try {
@@ -886,17 +899,18 @@ export async function streamMessage(
   const decoder = new TextDecoder()
   let buffer = ''
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    buffer = consumeSseBuffer(buffer, handlers)
-  }
-
-  const tail = decoder.decode()
-  if (tail) {
-    buffer += tail
-    consumeSseBuffer(buffer, handlers)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      buffer = consumeSseBuffer(buffer, handlers)
+    }
+    const tail = decoder.decode()
+    if (tail) consumeSseBuffer(buffer + tail, handlers)
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
   }
 }
 
@@ -952,6 +966,7 @@ export function handleSseBlock(block: string, handlers: SseHandlers) {
   } else if (event === 'image.batch.completed') {
     handlers.onImageBatchCompleted?.(data as ImageBatchCompletedEvent)
   } else if (event === 'error') {
+    if (Number(data.status) === 402) throw quotaError(data.message || data.detail)
     handlers.onError?.(String(data.message ?? '流式请求失败'))
   } else if (event === 'done') {
     handlers.onDone?.()
